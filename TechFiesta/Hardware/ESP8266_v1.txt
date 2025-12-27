@@ -1,0 +1,85 @@
+#define ZONE_ID 1
+#define MOISTURE_PIN A0
+#define VALVE_PIN D1
+
+int moistureValue = 0;
+float moisturePercent = 0;
+int valveOpenPercent = 0;
+bool valveStatus = false;
+
+unsigned long lastSendTime = 0;
+const unsigned long SEND_INTERVAL = 5000;
+
+const int AIR_VALUE = 1024;
+const int WATER_VALUE = 300;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(VALVE_PIN, OUTPUT);
+  digitalWrite(VALVE_PIN, LOW);
+  delay(2000);
+  Serial.println("ESP8266 Zone " + String(ZONE_ID) + " Initialized");
+}
+
+void loop() {
+  readSensorData();
+  
+  if (Serial.available() > 0) {
+    processCommand();
+  }
+  
+  if (millis() - lastSendTime >= SEND_INTERVAL) {
+    sendDataToRaspberryPi();
+    lastSendTime = millis();
+  }
+  
+  delay(100);
+}
+
+void readSensorData() {
+  moistureValue = analogRead(MOISTURE_PIN);
+  moisturePercent = map(moistureValue, AIR_VALUE, WATER_VALUE, 0, 100);
+  moisturePercent = constrain(moisturePercent, 0, 100);
+}
+
+void sendDataToRaspberryPi() {
+  Serial.print("{\"zone\":");
+  Serial.print(ZONE_ID);
+  Serial.print(",\"moisture\":");
+  Serial.print(moisturePercent, 1);
+  Serial.print(",\"valve\":");
+  Serial.print(valveOpenPercent);
+  Serial.print(",\"status\":");
+  Serial.print(valveStatus ? "true" : "false");
+  Serial.println("}");
+}
+
+void processCommand() {
+  String command = Serial.readStringUntil('\n');
+  command.trim();
+  
+  if (command.startsWith("VALVE:")) {
+    int percent = command.substring(6).toInt();
+    setValve(percent);
+  }
+  else if (command == "STATUS") {
+    sendDataToRaspberryPi();
+  }
+  else if (command == "PING") {
+    Serial.println("PONG:" + String(ZONE_ID));
+  }
+}
+
+void setValve(int percent) {
+  percent = constrain(percent, 0, 100);
+  valveOpenPercent = percent;
+  valveStatus = (percent > 0);
+  
+  if (percent > 0) {
+    digitalWrite(VALVE_PIN, HIGH);
+  } else {
+    digitalWrite(VALVE_PIN, LOW);
+  }
+  
+  Serial.println("VALVE_SET:" + String(ZONE_ID) + ":" + String(percent));
+}
